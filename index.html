@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="FinSight Drive – Hệ thống phân tích tài chính doanh nghiệp thông minh. Tự động xử lý sao kê ngân hàng Chase Bank, phân tích dòng tiền đa chiều, cảnh báo bất thường và tối ưu hóa chi phí.">
+  <title>FinSight Drive – Phân tích tài chính doanh nghiệp</title>
+
+  <!-- Stylesheets -->
+  <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/dashboard.css">
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+  <!-- Google Identity Services (for Drive OAuth) -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+  <style>
+    /* Auth screen full-page */
+    #view-auth, #view-setup {
+      min-height: 100vh;
+    }
+    .app-shell.auth-mode .sidebar,
+    .app-shell.auth-mode .topbar {
+      display: none !important;
+    }
+    .app-shell.auth-mode .main-content {
+      margin-left: 0 !important;
+    }
+    /* Processing screen */
+    .view#view-processing {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .topbar-logo-text {
+      font-size:13px;font-weight:700;color:var(--accent-cyan);letter-spacing:-0.3px;
+    }
+    .text-amber { color: var(--warning-amber); }
+
+    /* CSV Table preview styles */
+    .csv-preview-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .csv-preview-table th {
+      position: sticky;
+      top: 0;
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      padding: 10px 14px;
+      font-weight: 600;
+      text-align: left;
+      border-bottom: 1.5px solid var(--border-default);
+      z-index: 10;
+    }
+    .csv-preview-table td {
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+      white-space: nowrap;
+    }
+    .csv-preview-table tr:hover {
+      background: var(--bg-glass-hover);
+    }
+    .csv-preview-table tr.highlighted-row {
+      background: rgba(255, 184, 77, 0.18) !important;
+      border-left: 4px solid var(--warning-amber);
+      animation: pulseHighlight 2s infinite ease-in-out;
+    }
+    @keyframes pulseHighlight {
+      0% { background-color: rgba(255, 184, 77, 0.18); }
+      50% { background-color: rgba(255, 184, 77, 0.3); }
+      100% { background-color: rgba(255, 184, 77, 0.18); }
+    }
+    .csv-row-num {
+      color: var(--text-muted);
+      text-align: center;
+      width: 40px;
+      border-right: 1px solid var(--border-subtle);
+      background: var(--bg-glass-light);
+      font-weight: 600;
+    }
+  </style>
+</head>
+
+<body>
+
+<!-- ─── Toast Container ──────────────────────────────────── -->
+<div class="toast-container" id="toast-container"></div>
+
+<!-- ═══════════════════════════════════════════════════════
+     AUTH VIEW
+═══════════════════════════════════════════════════════ -->
+<div id="view-auth" class="view active">
+  <div class="auth-screen">
+    <div class="auth-bg-orbs">
+      <div class="orb orb-1"></div>
+      <div class="orb orb-2"></div>
+      <div class="orb orb-3"></div>
+    </div>
+
+    <div class="auth-card">
+      <div class="auth-logo">
+        <div class="auth-logo-icon">📊</div>
+        <div class="auth-logo-text">
+          <h1>FinSight Drive</h1>
+          <p>Financial Intelligence Platform</p>
+        </div>
+      </div>
+
+      <h2 class="auth-headline">Phân tích dòng tiền<br>thông minh hơn</h2>
+      <p class="auth-sub">Kết nối Google Drive để tự động thu thập, làm sạch và phân tích toàn bộ sao kê tài chính của doanh nghiệp bạn – real-time, đa chiều và không bao giờ bỏ sót một đồng nào.</p>
+
+      <div class="auth-features">
+        <div class="auth-feature-item">
+          <div class="auth-feature-icon">🔒</div>
+          <span>Khử trùng lặp SHA-256 tuyệt đối – không đếm trùng chi phí</span>
+        </div>
+        <div class="auth-feature-item">
+          <div class="auth-feature-icon">🏦</div>
+          <span>Chase Bank Adapter – tự động làm sạch mô tả ACH phức tạp</span>
+        </div>
+        <div class="auth-feature-item">
+          <div class="auth-feature-icon">⚠️</div>
+          <span>Cảnh báo bất thường Z-score trong 90 ngày gần nhất</span>
+        </div>
+        <div class="auth-feature-item">
+          <div class="auth-feature-icon">💡</div>
+          <span>Đề xuất tối ưu cashback & cắt giảm SaaS không dùng</span>
+        </div>
+      </div>
+
+      <!-- Google Sign In -->
+      <button class="btn btn-google w-full" id="btn-google-signin" style="margin-bottom:12px">
+        <svg class="google-icon" viewBox="0 0 24 24">
+          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+          <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+        </svg>
+        Đăng nhập với Google Workspace
+      </button>
+
+      <div class="divider-text">hoặc</div>
+
+      <button class="btn btn-primary w-full mt-4" id="btn-demo" style="margin-top:12px">
+        🚀 Dùng Demo Mode (không cần tài khoản)
+      </button>
+
+      <p class="text-xs text-muted text-center mt-4" style="margin-top:16px">
+        🔐 AES-256 | Không lưu mật khẩu | Hoạt động hoàn toàn trên trình duyệt
+      </p>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     SETUP VIEW (Drive Folder)
+═══════════════════════════════════════════════════════ -->
+<div id="view-setup" class="view">
+  <div class="auth-screen">
+    <div class="auth-bg-orbs">
+      <div class="orb orb-1" style="background:var(--accent-purple)"></div>
+      <div class="orb orb-2" style="background:var(--accent-cyan)"></div>
+    </div>
+    <div class="auth-card setup-card" style="max-width:540px">
+      <div class="auth-logo">
+        <div class="auth-logo-icon">📁</div>
+        <div class="auth-logo-text">
+          <h1>Chọn thư mục Drive</h1>
+          <p>Quét đệ quy toàn bộ file CSV</p>
+        </div>
+      </div>
+
+      <div class="input-group">
+        <label class="input-label">Folder ID hoặc URL Google Drive</label>
+        <div class="input-with-icon">
+          <span class="input-icon">🔗</span>
+          <input type="text" id="folder-id-input" class="input" placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms">
+        </div>
+        <div class="text-xs text-muted" style="margin-top:6px">
+          Tìm ID trong URL: drive.google.com/drive/folders/<strong>ID_Ở_ĐÂY</strong>
+        </div>
+      </div>
+
+      <div class="alert alert-info" style="margin-bottom:20px">
+        <span class="alert-icon">ℹ️</span>
+        <div>
+          <div class="alert-title">Chế độ quét sâu (Deep Scan)</div>
+          <div class="alert-body">Hệ thống sẽ quét đệ quy tất cả thư mục con, tính SHA-256 để phát hiện file trùng lặp, và chuyển chúng vào Thùng rác Drive tự động.</div>
+        </div>
+      </div>
+
+      <button class="btn btn-primary w-full" id="btn-start-scan" style="margin-bottom:16px">
+        🔍 Bắt đầu quét Drive
+      </button>
+
+      <div class="divider-text">hoặc upload từ máy</div>
+
+      <div class="upload-zone mt-4" id="upload-zone" style="margin-top:16px">
+        <input type="file" id="local-file-input" accept=".csv" multiple>
+        <div class="upload-icon">📄</div>
+        <div class="upload-title">Kéo thả file CSV vào đây</div>
+        <div class="upload-sub">Hoặc click để chọn file – hỗ trợ nhiều file cùng lúc</div>
+      </div>
+
+      <button class="btn btn-ghost w-full mt-4" id="btn-logout" style="margin-top:16px">
+        ← Quay lại đăng nhập
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     PROCESSING VIEW
+═══════════════════════════════════════════════════════ -->
+<div id="view-processing" class="view">
+  <div class="processing-screen">
+    <div class="processing-center">
+      <div class="processing-header">
+        <div class="processing-spinner-wrap">
+          <div class="processing-ring"></div>
+          <div class="processing-ring-inner"></div>
+        </div>
+        <h2 class="processing-title">Đang xử lý dữ liệu</h2>
+        <p class="processing-sub">FinSight Drive đang phân tích sao kê tài chính của bạn...</p>
+      </div>
+
+      <div class="processing-progress-wrap">
+        <div class="processing-progress-label">
+          <span id="processing-progress-label-left">Tiến trình</span>
+          <span id="processing-progress-label-right">0%</span>
+        </div>
+        <div class="progress-bar" style="height:8px">
+          <div class="progress-fill" id="processing-progress-fill" style="width:0%"></div>
+        </div>
+      </div>
+
+      <div class="processing-steps">
+        <div class="processing-step pending" id="step-scan">
+          <div class="step-icon">📁</div>
+          <div class="step-content">
+            <div class="step-title">Quét thư mục Drive</div>
+            <div class="step-detail">Tìm kiếm file CSV đệ quy...</div>
+          </div>
+          <div class="step-status"></div>
+        </div>
+        <div class="processing-step pending" id="step-dedup">
+          <div class="step-icon">🔒</div>
+          <div class="step-content">
+            <div class="step-title">Khử trùng lặp SHA-256</div>
+            <div class="step-detail">Tính hash và loại bỏ file giống nhau...</div>
+          </div>
+          <div class="step-status"></div>
+        </div>
+        <div class="processing-step pending" id="step-parse">
+          <div class="step-icon">🏦</div>
+          <div class="step-content">
+            <div class="step-title">Chase Bank Adapter</div>
+            <div class="step-detail">Làm sạch mô tả ACH, ánh xạ cột...</div>
+          </div>
+          <div class="step-status"></div>
+        </div>
+        <div class="processing-step pending" id="step-reconcile">
+          <div class="step-icon">⚖️</div>
+          <div class="step-content">
+            <div class="step-title">Đối soát nội bộ</div>
+            <div class="step-detail">Phát hiện luân chuyển nội bộ...</div>
+          </div>
+          <div class="step-status"></div>
+        </div>
+        <div class="processing-step pending" id="step-analyze">
+          <div class="step-icon">📊</div>
+          <div class="step-content">
+            <div class="step-title">Phân tích đa chiều</div>
+            <div class="step-detail">Tính KPI, phát hiện bất thường...</div>
+          </div>
+          <div class="step-status"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════
+     MAIN APP SHELL (Dashboard + Sidebar)
+═══════════════════════════════════════════════════════ -->
+<div class="app-shell auth-mode" id="app-shell">
+
+  <!-- ─── Sidebar ──────────────────────────────────── -->
+  <nav class="sidebar">
+    <div class="sidebar-logo">
+      <div class="logo-icon">📊</div>
+      <div class="logo-text">
+        <span class="logo-name">FinSight Drive</span>
+        <span class="logo-tagline">Finance Intelligence</span>
+      </div>
+    </div>
+
+    <div class="sidebar-nav">
+      <span class="nav-section-label">Tổng quan</span>
+
+      <div class="nav-item active" data-view="dashboard">
+        <span class="nav-icon">🏠</span>
+        <span>Dashboard</span>
+      </div>
+
+      <div class="nav-item" data-view="pivot">
+        <span class="nav-icon">📋</span>
+        <span>Báo cáo Pivot</span>
+      </div>
+
+      <div class="nav-item" data-view="alerts">
+        <span class="nav-icon">⚠️</span>
+        <span>Cảnh báo</span>
+        <span class="nav-badge" id="alert-badge" style="display:none">0</span>
+      </div>
+
+      <span class="nav-section-label" style="margin-top:8px">Phân tích</span>
+
+      <div class="nav-item" data-view="accounts">
+        <span class="nav-icon">🏦</span>
+        <span>Tài khoản</span>
+      </div>
+
+      <div class="nav-item" data-view="recurring">
+        <span class="nav-icon">🔄</span>
+        <span>Chi phí định kỳ</span>
+      </div>
+
+      <div class="nav-item" data-view="optimizer">
+        <span class="nav-icon">💡</span>
+        <span>Tối ưu hóa</span>
+      </div>
+
+      <div class="nav-item" data-view="currency">
+        <span class="nav-icon">🌍</span>
+        <span>Đa tiền tệ</span>
+      </div>
+
+      <span class="nav-section-label" style="margin-top:8px">Hệ thống</span>
+
+      <div class="nav-item" id="nav-upload" data-view="setup">
+        <span class="nav-icon">📁</span>
+        <span>Tải dữ liệu mới</span>
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="user-card">
+        <div class="user-avatar" id="user-avatar">U</div>
+        <div class="user-info">
+          <div class="user-name" id="user-name">Người dùng</div>
+          <div class="user-status" id="user-status">Đang kết nối</div>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- ─── Main Content ──────────────────────────────── -->
+  <div class="main-content">
+
+    <!-- Topbar -->
+    <div class="topbar">
+      <div class="flex items-center gap-3" style="flex:1">
+        <span style="font-size:20px">📊</span>
+        <span class="topbar-logo-text">FinSight Drive</span>
+      </div>
+      <div class="input-with-icon" style="width:280px">
+        <span class="input-icon">🔍</span>
+        <input type="text" id="topbar-search" class="input" style="height:36px" placeholder="Tìm kiếm giao dịch...">
+      </div>
+      <button class="btn btn-secondary btn-sm" id="btn-logout" style="margin-left:8px">
+        ⏻ Đăng xuất
+      </button>
+    </div>
+
+    <!-- ═══ DASHBOARD VIEW ═══ -->
+    <div id="view-dashboard" class="view page-content">
+      <!-- Filter Bar -->
+      <div class="filter-bar">
+        <div class="filter-group">
+          <span class="filter-label">Kỳ</span>
+          <select class="filter-select" id="filter-period">
+            <option value="week">Hàng tuần</option>
+            <option value="month" selected>Hàng tháng</option>
+            <option value="year">Hàng năm</option>
+          </select>
+        </div>
+        <div class="filter-divider"></div>
+        <div class="filter-group">
+          <span class="filter-label">Loại</span>
+          <select class="filter-select" id="filter-type">
+            <option value="all">Tất cả</option>
+            <option value="income">Thu nhập</option>
+            <option value="expense">Chi phí</option>
+          </select>
+        </div>
+        <div class="filter-divider"></div>
+        <div class="filter-group">
+          <span class="filter-label">Danh mục</span>
+          <select class="filter-select" id="filter-category">
+            <option value="all">Tất cả danh mục</option>
+          </select>
+        </div>
+        <div class="filter-divider"></div>
+        <div class="filter-group">
+          <span class="filter-label">Từ</span>
+          <input type="date" class="filter-select" id="filter-date-from" style="padding:6px 10px">
+          <span class="filter-label">đến</span>
+          <input type="date" class="filter-select" id="filter-date-to" style="padding:6px 10px">
+        </div>
+        <div class="filter-divider"></div>
+        <label class="checkbox-group">
+          <input type="checkbox" id="filter-internal">
+          <span style="font-size:13px;color:var(--text-secondary)">Hiển thị nội bộ</span>
+        </label>
+      </div>
+
+      <!-- KPI Row -->
+      <div class="kpi-row" id="kpi-row">
+        <!-- Rendered by JS -->
+        <div class="kpi-card skeleton" style="height:120px"></div>
+        <div class="kpi-card skeleton" style="height:120px"></div>
+        <div class="kpi-card skeleton" style="height:120px"></div>
+        <div class="kpi-card skeleton" style="height:120px"></div>
+        <div class="kpi-card skeleton" style="height:120px"></div>
+      </div>
+
+      <!-- Charts Row 1 -->
+      <div class="grid-3-1" style="margin-bottom:var(--space-4)">
+        <div class="chart-card">
+          <div class="chart-header">
+            <div>
+              <div class="chart-title">📈 Dòng tiền theo thời gian</div>
+              <div class="chart-subtitle">Thu nhập, Chi phí và Dòng tiền ròng</div>
+            </div>
+            <div class="chart-actions">
+              <span class="badge badge-green">● Thu</span>
+              <span class="badge badge-red">● Chi</span>
+              <span class="badge badge-cyan">━ Ròng</span>
+            </div>
+          </div>
+          <div class="chart-body">
+            <div class="chart-canvas-wrap" style="height:260px">
+              <canvas id="chart-cashflow"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="alert-panel">
+          <div class="alert-panel-header">
+            <div class="alert-panel-title">
+              <div class="alert-dot"></div>
+              Cảnh báo tự động
+            </div>
+            <span class="badge badge-red" id="alert-count-badge">0</span>
+          </div>
+          <div class="alert-list" id="alert-list">
+            <div class="empty-state" style="padding:40px">
+              <div class="empty-state-icon">✅</div>
+              <div class="empty-state-title">Tốt lắm!</div>
+              <div class="empty-state-sub">Không có cảnh báo nào</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts Row 2 -->
+      <div class="grid-2-1" style="margin-bottom:var(--space-4)">
+        <div class="chart-card">
+          <div class="chart-header">
+            <div>
+              <div class="chart-title">📊 Thu nhập & Chi phí</div>
+              <div class="chart-subtitle">So sánh theo kỳ</div>
+            </div>
+          </div>
+          <div class="chart-body">
+            <div class="chart-canvas-wrap" style="height:220px">
+              <canvas id="chart-comparison"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <div class="chart-title">📉 Tăng trưởng doanh thu</div>
+          </div>
+          <div class="chart-body">
+            <div class="chart-canvas-wrap" style="height:220px">
+              <canvas id="chart-growth"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Category Breakdown -->
+      <div class="grid-2-1" style="margin-bottom:var(--space-4)">
+        <div class="chart-card">
+          <div class="chart-header">
+            <div class="chart-title">📊 Chi phí theo danh mục</div>
+            <span class="badge badge-cyan">Click để xem chi tiết</span>
+          </div>
+          <div class="chart-body">
+            <div class="chart-canvas-wrap" style="height:260px">
+              <canvas id="chart-cat-bar"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <div class="chart-title">🍩 Cơ cấu chi phí</div>
+          </div>
+          <div class="chart-body">
+            <div style="display:flex;gap:16px;align-items:flex-start">
+              <div style="width:160px;height:160px;flex-shrink:0">
+                <canvas id="chart-categories"></canvas>
+              </div>
+              <div class="category-list" id="category-list" style="flex:1">
+                <!-- Rendered by JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inflow Sources + Recent Transactions -->
+      <div class="grid-2-1" style="margin-bottom:var(--space-4)">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">⏱️ Giao dịch gần nhất</span>
+            <button class="btn btn-ghost btn-sm" onclick="document.getElementById('view-dashboard').querySelector('[data-view=drilldown]')">Xem tất cả →</button>
+          </div>
+          <div class="table-wrapper" style="max-height:400px;overflow-y:auto">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Ngày</th>
+                  <th>Mô tả</th>
+                  <th>Danh mục</th>
+                  <th class="text-right">Số tiền</th>
+                  <th>Loại</th>
+                </tr>
+              </thead>
+              <tbody id="recent-tbody">
+                <tr><td colspan="5" class="text-center text-muted" style="padding:40px">Đang tải...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <div class="chart-title">💰 Nguồn doanh thu</div>
+          </div>
+          <div class="chart-body">
+            <div style="width:180px;height:180px;margin:0 auto">
+              <canvas id="chart-inflow"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ PIVOT REPORT VIEW ═══ -->
+    <div id="view-pivot" class="view page-content">
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1 class="page-title">Báo cáo Pivot đa chiều</h1>
+          <p class="page-subtitle">Phân tích dòng tiền theo danh mục × thời gian</p>
+        </div>
+        <div class="page-header-actions">
+          <select class="filter-select" id="pivot-period" onchange="document.getElementById('filter-period').value=this.value;applyFilters?.()">
+            <option value="month">Hàng tháng</option>
+            <option value="week">Hàng tuần</option>
+            <option value="year">Hàng năm</option>
+          </select>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-body" id="pivot-container">
+          <div class="empty-state">
+            <div class="empty-state-icon">📋</div>
+            <div class="empty-state-title">Chưa có dữ liệu</div>
+            <div class="empty-state-sub">Vui lòng tải dữ liệu tài chính trước</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ ALERTS VIEW ═══ -->
+    <div id="view-alerts" class="view page-content">
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1 class="page-title">Cảnh báo & Nhận định</h1>
+          <p class="page-subtitle">Phát hiện bất thường Z-score + Cảnh báo ngân sách</p>
+        </div>
+      </div>
+
+      <div class="alert-panel">
+        <div class="alert-panel-header">
+          <div class="alert-panel-title">
+            <div class="alert-dot"></div>
+            Tất cả cảnh báo
+          </div>
+        </div>
+        <div class="alert-list" id="alert-list-full">
+          <!-- Reuse from alerts render -->
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ ACCOUNTS VIEW ═══ -->
+    <div id="view-accounts" class="view page-content">
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1 class="page-title">Tài khoản & Thẻ tín dụng</h1>
+          <p class="page-subtitle">Phân tích theo từng tài khoản ngân hàng</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-body" id="accounts-container">
+          <div class="empty-state">
+            <div class="empty-state-icon">🏦</div>
+            <div class="empty-state-title">Chưa có dữ liệu</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ RECURRING VIEW ═══ -->
+    <div id="view-recurring" class="view page-content">
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1 class="page-title">Chi phí định kỳ</h1>
+          <p class="page-subtitle">Subscription, SaaS và thanh toán định kỳ tự động phát hiện</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-body" id="recurring-container">
+          <div class="empty-state">
+            <div class="empty-state-icon">🔄</div>
+            <div class="empty-state-title">Chưa có dữ liệu</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ OPTIMIZER VIEW ═══ -->
+    <div id="view-optimizer" class="view page-content">
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1 class="page-title">Tối ưu hóa lợi nhuận</h1>
+          <p class="page-subtitle">Khuyến nghị cashback thẻ tín dụng & rà soát SaaS</p>
+        </div>
+      </div>
+      <div id="optimizer-container">
+        <div class="empty-state">
+          <div class="empty-state-icon">💡</div>
+          <div class="empty-state-title">Chưa có phân tích</div>
+          <div class="empty-state-sub">Tải dữ liệu tài chính để bắt đầu tối ưu hóa</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ CURRENCY VIEW ═══ -->
+    <div id="view-currency" class="view page-content">
+      <div class="page-header">
+        <div class="page-header-left">
+          <h1 class="page-title">Đa tiền tệ & Quốc gia</h1>
+          <p class="page-subtitle">Quy đổi về USD – Tỷ giá snapshot</p>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-bottom:var(--space-6)">
+        <div class="card">
+          <div class="card-header"><span class="card-title">🌍 Phân bổ theo tiền tệ</span></div>
+          <div class="card-body">
+            <div class="currency-grid" id="currency-cards">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-header"><div class="chart-title">Tỷ giá quy đổi (USD base)</div></div>
+          <div class="card-body">
+            <div style="display:flex;flex-direction:column;gap:12px" id="fx-rates-display">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ DRILL-DOWN VIEW ═══ -->
+    <div id="view-drilldown" class="view page-content">
+      <div id="drilldown-container">
+        <!-- Rendered by Drilldown module -->
+      </div>
+    </div>
+
+  </div><!-- end main-content -->
+</div><!-- end app-shell -->
+
+<!-- ─── Module Script ──────────────────────────────────── -->
+<script type="module" src="js/app.js"></script>
+
+<!-- ─── Extra interactive JS ──────────────────────────── -->
+<script>
+// Make applyFilters globally accessible for pivot select
+window.addEventListener('DOMContentLoaded', () => {
+  // Pivot period sync
+  const pivotPeriod = document.getElementById('pivot-period');
+  if (pivotPeriod) {
+    pivotPeriod.addEventListener('change', function() {
+      const fp = document.getElementById('filter-period');
+      if (fp) {
+        fp.value = this.value;
+        fp.dispatchEvent(new Event('change'));
+      }
+    });
+  }
+
+  // Alert count badge in alerts view
+  document.querySelector('[data-view="alerts"]')?.addEventListener('click', () => {
+    const fullList = document.getElementById('alert-list-full');
+    const mainList = document.getElementById('alert-list');
+    if (fullList && mainList) {
+      fullList.innerHTML = mainList.innerHTML || '<div class="empty-state" style="padding:40px"><div class="empty-state-icon">✅</div><div class="empty-state-title">Không có cảnh báo</div></div>';
+    }
+  });
+
+  // Currency view FX rates
+  document.querySelector('[data-view="currency"]')?.addEventListener('click', () => {
+    const fxEl = document.getElementById('fx-rates-display');
+    if (fxEl) {
+      const rates = {
+        'VND 🇻🇳': '1 USD = 25,450 VND',
+        'CAD 🇨🇦': '1 USD = 1.364 CAD',
+        'AUD 🇦🇺': '1 USD = 1.519 AUD',
+        'EUR 🇪🇺': '1 USD = 0.921 EUR',
+        'GBP 🇬🇧': '1 USD = 0.786 GBP',
+        'SGD 🇸🇬': '1 USD = 1.342 SGD',
+        'JPY 🇯🇵': '1 USD = 157.8 JPY',
+      };
+      fxEl.innerHTML = Object.entries(rates).map(([cur, rate]) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--border-subtle)">
+          <span style="font-weight:600;font-size:14px">${cur}</span>
+          <span style="font-family:var(--font-mono);color:var(--accent-cyan);font-size:13px">${rate}</span>
+        </div>
+      `).join('') + '<div style="font-size:11px;color:var(--text-muted);margin-top:12px">📌 Tỷ giá snapshot – cập nhật thủ công</div>';
+    }
+  });
+
+  // Accounts view
+  document.querySelector('[data-view="accounts"]')?.addEventListener('click', () => {
+    // Will be populated after data loads
+  });
+});
+</script>
+
+<!-- ─── CSV Preview Modal ───────────────────────────────── -->
+<div class="modal-overlay" id="csv-preview-overlay">
+  <div class="modal modal-xl">
+    <div class="modal-header">
+      <div>
+        <h3 class="modal-title" id="csv-preview-title">Chi tiết tệp sao kê nguồn</h3>
+        <p class="text-xs text-muted" id="csv-preview-subtitle" style="margin-top:4px"></p>
+      </div>
+      <button class="modal-close" id="csv-preview-close">×</button>
+    </div>
+    <div class="modal-body" style="padding:0; overflow:auto;">
+      <div id="csv-preview-table-container">
+        <!-- Rendered by JS -->
+      </div>
+    </div>
+    <div class="modal-footer">
+      <span class="text-xs text-muted" id="csv-preview-footer-info" style="flex:1"></span>
+      <button class="btn btn-secondary" id="csv-preview-close-btn">Đóng</button>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
